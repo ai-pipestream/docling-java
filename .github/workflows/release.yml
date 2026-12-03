@@ -4,7 +4,7 @@ env:
   JAVA_VERSION: 17
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - closed
     branches:
@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   attestations: write
@@ -34,10 +34,10 @@ jobs:
 #    Verifies that the PR was merged into main, that the PR only runs in the docling-java repo (not a fork), and that the PR branch is NOT from a fork.
     if: (github.event.pull_request.merged == true) && (github.repository == 'docling-project/docling-java') && (github.event.pull_request.head.repo.full_name == 'docling-project/docling-java')
     steps:
-      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
-          app-id: ${{ vars.DOCLING_JAVA_CI_APP_ID }}
+          client-id: ${{ vars.DOCLING_JAVA_CI_CLIENT_ID }}
           private-key: ${{ secrets.DOCLING_JAVA_CI_PRIVATE_KEY }}
           permission-pull-requests: write
           permission-contents: write
@@ -116,7 +116,6 @@ jobs:
           JRELEASER_GPG_PUBLIC_KEY: ${{ secrets.JRELEASER_GPG_PUBLIC_KEY }}
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
           JRELEASER_DISCORD_WEBHOOK: ${{ secrets.RELEASES_DISCORD_WEBHOOK }}
-          JRELEASER_DRY_RUN: ${{ inputs.dryrun }}
           JRELEASER_TAG_NAME: "v${{ env.CURRENT_VERSION }}"
           JRELEASER_PREVIOUS_TAG_NAME: "v${{ env.PREVIOUS_VERSION }}"
           JRELEASER_PROJECT_VERSION: ${{ env.CURRENT_VERSION }}
@@ -136,5 +135,5 @@ jobs:
         with:
           name: jreleaser-release
           path: |
-            build/jreleaser/trace.log
-            build/jreleaser/output.properties
+            out/jreleaser/trace.log
+            out/jreleaser/output.properties
