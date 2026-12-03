@@ -90,6 +90,8 @@ import ai.docling.serve.api.convert.request.options.HeadingHierarchyOptions;
 import ai.docling.serve.api.convert.request.options.ImageRefMode;
 import ai.docling.serve.api.convert.request.options.OutputFormat;
 import ai.docling.serve.api.convert.request.options.TableFormerMode;
+import ai.docling.serve.api.convert.request.options.VlmModelApi;
+import ai.docling.serve.api.convert.request.options.VlmModelLocal;
 import ai.docling.serve.api.convert.request.source.HttpSource;
 import ai.docling.serve.api.convert.request.source.S3Source;
 import ai.docling.serve.api.convert.request.target.PresignedUrlTarget;
@@ -744,7 +746,7 @@ abstract class AbstractDoclingServeClientTests {
           "num_failed": 1
         }
         """;
-    private static final String TASK_META_STRING = "TaskStatusMetadata(numDocs=1, numProcessed=1, numSucceeded=0, numFailed=1)";
+    private static final String TASK_META_STRING = "TaskStatusMetadata(numDocs=1, numProcessed=1, numSucceeded=0, numPartiallySucceeded=null, numFailed=1)";
 
     @AfterEach
     void resetStubs() {
@@ -1176,6 +1178,64 @@ abstract class AbstractDoclingServeClientTests {
       );
     }
 
+    // Regression test for https://github.com/docling-project/docling-java/issues/823: vlm_pipeline_model_local and
+    // vlm_pipeline_model_api used to be typed as String, which serialized to a JSON string where Docling Serve
+    // expects an object.
+    @Test
+    void shouldSendVlmPipelineModelLocalAndApiAsObjects() {
+      // A distinct source/target pair, not shared with another test, keeps this test's WireMock request count
+      // from colliding with another test's verify() when tests run in parallel.
+      var request = ConvertDocumentRequest.builder()
+          .source(
+              HttpSource.builder().url(URI.create("https://docs.arconia.io/arconia-cli/latest/development/dev/?vlm-pipeline-model-test")).build()
+          )
+          .target(
+              PutTarget.builder().url(URI.create("https://github.com/docling-project/docling-java/save?vlm-pipeline-model-test")).build()
+          )
+          .options(
+              ConvertDocumentOptions.builder()
+                  .vlmPipelineModelLocal(
+                      VlmModelLocal.builder()
+                          .repoId("ibm-granite/granite-docling-258M")
+                          .temperature(0.2)
+                          .build()
+                  )
+                  .vlmPipelineModelApi(
+                      VlmModelApi.builder()
+                          .url(URI.create("https://api.example.com/v1/chat/completions"))
+                          .temperature(0.5)
+                          .build()
+                  )
+                  .build()
+          ).build();
+
+      var wireMockServer = getWiremockServer();
+
+      wireMockServer.stubFor(
+          post("/v1/convert/source")
+              .willReturn(okJson("""
+                     {
+                       "processing_time": 7,
+                       "num_converted": 10,
+                       "num_succeeded": 5,
+                       "num_failed": 5
+                     }
+                  """))
+      );
+
+      getDoclingClient(false, true).convertSource(request);
+
+      wireMockServer.verify(
+          1, postRequestedFor(urlPathEqualTo("/v1/convert/source"))
+              .withRequestBody(
+                  matchingJsonPath("$.options.vlm_pipeline_model_local.repo_id", equalTo("ibm-granite/granite-docling-258M"))
+                      .and(matchingJsonPath("$.options.vlm_pipeline_model_local.temperature", equalTo("0.2")))
+                      .and(matchingJsonPath("$.options.vlm_pipeline_model_api.url", equalTo("https://api.example.com/v1/chat/completions")))
+                      .and(matchingJsonPath("$.options.vlm_pipeline_model_api.temperature", equalTo("0.5")))
+              )
+      );
+    }
+
     @Test
     void shouldConvertS3SourceSuccessfully() {
       // Need to use Wiremock here rather than a "real" backend because Docling Serve requires kubeflow
@@ -1403,6 +1463,59 @@ abstract class AbstractDoclingServeClientTests {
     }
 
     @Test
+    void shouldConvertSourceWithInBodyTargetAndChunkingIgnoringChunks() {
+      // Docling Serve silently omits chunk output when "chunks" is requested alongside a
+      // single-document in-body target, returning a plain in-body document response instead.
+      var request = ConvertDocumentRequest.builder()
+          .source(HttpSource.builder().url(URI.create("https://arxiv.org/pdf/2408.09869")).build())
+          .options(
+              ConvertDocumentOptions.builder()
+                  .toFormat(OutputFormat.CHUNKS)
+                  .chunkingPreset("granite_embedding_278m")
+                  .build()
+          )
+          .build();
+
+      var wireMockServer = getWiremockServer();
+
+      wireMockServer.stubFor(
+          post("/v1/convert/source")
+              .withRequestBody(equalToJson(writeValueAsString(request)))
+              .withHeader("Content-Type", equalTo("application/json"))
+              .withHeader("Accept", equalTo("application/json"))
+              .willReturn(okJson("""
+                     {
+                       "document": {
+                         "filename": "2408.09869",
+                         "md_content": "# Example"
+                       },
+                       "status": "success",
+                       "processing_time": 2.31
+                     }
+                  """))
+      );
+
+      var response = getDoclingClient(false, true).convertSource(request);
+      assertThat(response).isNotNull();
+      assertThat(response.getResponseType()).isEqualTo(ResponseType.IN_BODY);
+      assertThat(response).isInstanceOf(InBodyConvertDocumentResponse.class);
+
+      var inBodyResponse = (InBodyConvertDocumentResponse) response;
+      assertThat(inBodyResponse.getProcessingTime()).isEqualTo(2.31);
+      assertThat(inBodyResponse.getStatus()).isEqualTo("success");
+      assertThat(inBodyResponse.getDocument().getFilename()).isEqualTo("2408.09869");
+      assertThat(inBodyResponse.getDocument().getMarkdownContent()).isEqualTo("# Example");
+
+      wireMockServer.verify(
+          postRequestedFor(urlPathEqualTo("/v1/convert/source"))
+              .withRequestBody(
+                  matchingJsonPath("$.options.to_formats[0]", equalTo("chunks"))
+                      .and(matchingJsonPath("$.options.chunking_preset", equalTo("granite_embedding_278m")))
+              )
+      );
+    }
+
+    @Test
     void shouldConvertSingleHttpSourceWithDefaultTargetSuccessfully() {
       var request = ConvertDocumentRequest.builder()
           .source(HttpSource.builder().url(URI.create("https://docs.arconia.io/arconia-cli/latest/development/dev/")).build())
@@ -1428,6 +1541,51 @@ abstract class AbstractDoclingServeClientTests {
         assertThat(inBodyResponse.getProcessingTime()).isPositive();
       }
 
+      assertThat(inBodyResponse.getDocument().getMarkdownContent()).isNotEmpty();
+    }
+
+    @Test
+    void shouldConvertFileWithDoclangFormatSuccessfully() {
+      var options = ConvertDocumentOptions.builder()
+          .toFormat(OutputFormat.DOCLANG)
+          .build();
+
+      var request = ConvertDocumentRequest.builder()
+          .options(options)
+          .build();
+
+      var response = getDoclingClient().convertFiles(request, Path.of("src", "test", "resources", "story.pdf"));
+      assertThat(ResponseType.IN_BODY.equals(response.getResponseType())).isTrue();
+
+      var inBodyResponse = (InBodyConvertDocumentResponse) response;
+
+      assertThat(inBodyResponse.getStatus()).isNotEmpty();
+      assertThat(inBodyResponse.getDocument()).isNotNull();
+      assertThat(inBodyResponse.getDocument().getDoclangContent()).isNotEmpty();
+    }
+
+    @Test
+    void shouldAcceptNewlySupportedOutputFormats() {
+      var options = ConvertDocumentOptions.builder()
+          .toFormat(OutputFormat.MARKDOWN)
+          .toFormat(OutputFormat.YAML)
+          .toFormat(OutputFormat.VTT)
+          .toFormat(OutputFormat.DCLX)
+          .toFormat(OutputFormat.LATEX)
+          .build();
+
+      var request = ConvertDocumentRequest.builder()
+          .options(options)
+          .build();
+
+      var response = getDoclingClient().convertFiles(request, Path.of("src", "test", "resources", "story.pdf"));
+      assertThat(ResponseType.IN_BODY.equals(response.getResponseType())).isTrue();
+
+      var inBodyResponse = (InBodyConvertDocumentResponse) response;
+
+      // Only MARKDOWN has an inline content accessor; the other requested formats
+      // are accepted by the server but have no DocumentResponse field (like HTML_SPLIT_PAGE).
+      assertThat(inBodyResponse.getStatus()).isNotEmpty();
       assertThat(inBodyResponse.getDocument().getMarkdownContent()).isNotEmpty();
     }
 
@@ -1490,16 +1648,144 @@ abstract class AbstractDoclingServeClientTests {
       assertThat(headers).isNotEmpty();
 
       // Verify that numbering-based hierarchy was applied (all headings at level 1 would be a
-      // failure — this PDF has sections like "3.1 PDFbackends" that should be below "3")
+      // failure — this PDF has sections like "3.1 PDF backends" that should be below "3")
       assertThat(headers.stream().allMatch(h -> (h.getLevel() != null)))
           .as("All section headers should have a level assigned")
           .isTrue();
       assertThat(headers.stream().map(SectionHeaderItem::getLevel).distinct().count())
           .as("Multiple heading levels should be present after hierarchy inference")
           .isGreaterThan(1);
-      // There should be at least one level-2 header (e.g. "3.1 PDFbackends")
+      // There should be at least one level-2 header (e.g. "3.1 PDF backends")
       assertThat(headers)
-          .anyMatch(h -> "3.1 PDFbackends".equals(h.getText()) && (h.getLevel() >= 2));
+          .anyMatch(h -> "3.1 PDF backends".equals(h.getText()) && (h.getLevel() >= 2));
+    }
+
+    @Test
+    void shouldConvertWithStagePresets() {
+      // "default" resolves to the deployment-controlled preset for each stage. Other ids from the
+      // server's schema examples (docling_layout_default, tableformer_v2, ...) are not registered
+      // in every Docling Serve build, so they would make this test depend on the image.
+      var convOptions = ConvertDocumentOptions.builder()
+          .toFormat(OutputFormat.MARKDOWN)
+          .layoutPreset("default")
+          .ocrPreset("easyocr")
+          .tableStructurePreset("default")
+          .pictureClassificationPreset("default")
+          .pageRange(List.of(1, 1))
+          .build();
+
+      var request = ConvertDocumentRequest.builder()
+          .options(convOptions)
+          .build();
+
+      var response = getDoclingClient().convertFiles(request, Path.of("src", "test", "resources", "2408.09869.pdf"));
+
+      assertThat(response)
+          .isNotNull()
+          .extracting(ConvertDocumentResponse::getResponseType)
+          .isEqualTo(ResponseType.IN_BODY);
+
+      var inBodyResponse = (InBodyConvertDocumentResponse) response;
+
+      assertThat(inBodyResponse.getStatus()).isNotEmpty();
+      assertThat(inBodyResponse.getDocument().getMarkdownContent()).isNotEmpty();
+    }
+
+    @Test
+    void shouldIncludePageImagesWhenRequested() {
+      var convOptions = ConvertDocumentOptions.builder()
+          .toFormat(OutputFormat.JSON)
+          .imageExportMode(ImageRefMode.EMBEDDED)
+          .includePageImages(true)
+          .pageRange(List.of(1, 1))
+          .build();
+
+      var request = ConvertDocumentRequest.builder()
+          .options(convOptions)
+          .build();
+
+      var response = getDoclingClient().convertFiles(request, Path.of("src", "test", "resources", "2408.09869.pdf"));
+
+      var doc = ((InBodyConvertDocumentResponse) response).getDocument().getJsonContent();
+
+      assertThat(doc).isNotNull();
+      assertThat(doc.getPages())
+          .as("The converted document should expose at least one page")
+          .isNotEmpty();
+      assertThat(doc.getPages().values())
+          .as("include_page_images should attach a full-page image to every page")
+          .isNotEmpty()
+          .allSatisfy(page -> assertThat(page.getImage()).isNotNull());
+    }
+
+    @Test
+    void shouldNotIncludePageImagesByDefault() {
+      var convOptions = ConvertDocumentOptions.builder()
+          .toFormat(OutputFormat.JSON)
+          .imageExportMode(ImageRefMode.EMBEDDED)
+          .pageRange(List.of(1, 1))
+          .build();
+
+      var request = ConvertDocumentRequest.builder()
+          .options(convOptions)
+          .build();
+
+      var response = getDoclingClient().convertFiles(request, Path.of("src", "test", "resources", "2408.09869.pdf"));
+
+      var doc = ((InBodyConvertDocumentResponse) response).getDocument().getJsonContent();
+
+      assertThat(doc).isNotNull();
+      assertThat(doc.getPages())
+          .as("The converted document should expose at least one page")
+          .isNotEmpty();
+      assertThat(doc.getPages().values())
+          .as("Page images should be absent when include_page_images is not set")
+          .allSatisfy(page -> assertThat(page.getImage()).isNull());
+    }
+
+    @Test
+    void shouldEmitCompactMarkdownTablesWhenRequested() {
+      var padded = convertTableToMarkdown(null);
+      var compact = convertTableToMarkdown(true);
+
+      assertThat(padded)
+          .as("The fixture should convert to a markdown table")
+          .contains("|");
+      assertThat(compact).contains("|");
+
+      // A padded table widens every cell to a common column width, which shows up most reliably in
+      // the header separator row: "|-----------|" when padded, "| - |" when compact. Asserting on
+      // the padding of the cells themselves is not safe, because it depends on the column
+      // alignment the table happens to use.
+      assertThat(padded)
+          .as("The default markdown table format pads the header separator with runs of dashes")
+          .containsPattern("-{3,}");
+      assertThat(compact)
+          .as("md_compact_tables should collapse the header separator to single dashes")
+          .doesNotContainPattern("-{3,}");
+      assertThat(compact.length())
+          .as("A compact table should be shorter than the padded one")
+          .isLessThan(padded.length());
+    }
+
+    private String convertTableToMarkdown(@Nullable Boolean compactTables) {
+      var convOptions = ConvertDocumentOptions.builder()
+          .toFormat(OutputFormat.MARKDOWN)
+          .mdCompactTables(compactTables)
+          .build();
+
+      var request = ConvertDocumentRequest.builder()
+          .options(convOptions)
+          .build();
+
+      // 2408.09869.pdf is a two-page excerpt with no tables, so this uses the page of the same
+      // paper that carries the CPU benchmark table.
+      var response = getDoclingClient().convertFiles(request, Path.of("src", "test", "resources", "2408.09869-table.pdf"));
+      var markdown = ((InBodyConvertDocumentResponse) response).getDocument().getMarkdownContent();
+
+      assertThat(markdown).isNotEmpty();
+
+      return markdown;
     }
 
     @Test
@@ -1625,7 +1911,7 @@ abstract class AbstractDoclingServeClientTests {
       assertThat(response).isNotNull();
       assertThat(response.getResponseType().equals(ResponseType.ZIP_ARCHIVE)).isTrue();
       assertThat(response).isInstanceOf(ZipArchiveConvertDocumentResponse.class);
-      assertThat(((ZipArchiveConvertDocumentResponse) response).getFileName()).isEqualTo("converted_docs.zip");
+      assertThat(((ZipArchiveConvertDocumentResponse) response).getFileName()).isEqualTo("2408.09869.zip");
       assertThat(((ZipArchiveConvertDocumentResponse) response).getInputStream()).isNotNull();
       assertZipArchiveEntries(((ZipArchiveConvertDocumentResponse) response).getInputStream(), Set.of("2408.09869.md"));
     }
@@ -1652,7 +1938,7 @@ abstract class AbstractDoclingServeClientTests {
       assertThat(response).isNotNull();
       assertThat(response.getResponseType().equals(ResponseType.ZIP_ARCHIVE)).isTrue();
       assertThat(response).isInstanceOf(ZipArchiveConvertDocumentResponse.class);
-      assertThat(((ZipArchiveConvertDocumentResponse) response).getFileName()).isEqualTo("converted_docs.zip");
+      assertThat(((ZipArchiveConvertDocumentResponse) response).getFileName()).isEqualTo("2408.09869.zip");
       assertThat(((ZipArchiveConvertDocumentResponse) response).getInputStream()).isNotNull();
       assertZipArchiveEntries(((ZipArchiveConvertDocumentResponse) response).getInputStream(), Set
           .of("2408.09869.md", "artifacts/", FIRST_IMAGE_ARTIFACT_ENTRY));
