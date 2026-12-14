@@ -21,16 +21,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * Tests {@link DoclingDocument#toMarkdown()} and {@link DoclingDocument#toText()} against golden
- * files written by Python docling-core (see {@code docling-core/src/test/python/generate_golden_files.py}
- * and {@code export/DOCLING_CORE_VERSION} in the test resources).
+ * files that Python docling-core writes at build time (see {@code docling-core/src/test/scripts/export/generate_golden_files.py}
+ * and the {@code generateGoldenFiles} task of {@code docling-core}).
  */
 class DoclingDocumentExportTests {
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
   static Stream<String> goldenFiles() {
-    return Stream
-        .of("2206.01062", "2408.09869v3_enriched", "activities", "barchart", "checkboxes", "constructed_doc", "cross_page_lists", "dummy_doc", "inline_and_formatting", "multi_captions_footnotes", "polymers", "rich_table", "table_footnotes_496");
+    var manifestCases = resource("golden_sources.tsv").lines()
+        .filter(line -> !line.isBlank() && !line.startsWith("#"))
+        .map(line -> line.split("\t", 2)[0]);
+
+    // The tracks document is built in generate_golden_files.py, so it is not in the manifest.
+    return Stream.concat(manifestCases, Stream.of("tracks"));
   }
 
   @ParameterizedTest
@@ -52,6 +56,18 @@ class DoclingDocumentExportTests {
   void goldenFilesReadWithJackson3(String name) {
     DoclingDocument doc = JSON_MAPPER.readValue(resource(name + ".json"), DoclingDocument.class);
     assertThat(doc.toMarkdown()).isEqualTo(resource(name + ".md"));
+  }
+
+  @Test
+  void trackMediaReferencesSurviveJacksonRoundTrip() throws IOException {
+    var original = MAPPER.readValue(resource("tracks.json"), DoclingDocument.class);
+    var reloaded = JSON_MAPPER.readValue(MAPPER.writeValueAsString(original), DoclingDocument.class);
+
+    assertThat(reloaded.getTracks())
+        .extracting(DoclingDocument.TrackItem::getLabel)
+        .containsExactly(DoclingDocument.DocItemLabel.TRACK, DoclingDocument.DocItemLabel.TRACK);
+    assertThat(reloaded.getTracks().get(0).getVideo().getUri()).isEqualTo("interview.mp4");
+    assertThat(reloaded.getTracks().get(1).getAudio().getUri()).isEqualTo("closing.mp3");
   }
 
   @Test
@@ -182,6 +198,7 @@ class DoclingDocumentExportTests {
       if (in == null) {
         throw new IllegalArgumentException("Missing test resource: " + name);
       }
+
       return new String(in.readAllBytes(), StandardCharsets.UTF_8);
     }
     catch (IOException e) {

@@ -40,9 +40,11 @@ This project provides the following artifacts:
 
 - [`docling-core`](docling-core): Java API for working with the data types used by Docling for document representation (see [Docling Core](https://github.com/docling-project/docling-core)).
 - [`docling-serve-api`](docling-serve/docling-serve-api): Java API for interacting with a [Docling Serve](https://github.com/docling-project/docling-serve) backend. It's framework‑agnostic.
-* [`docling-serve-client`](docling-serve/docling-serve-client): A reference implementation of the [`docling-serve-api`](docling-serve/docling-serve-api) using Java's [`HttpClient`](https://openjdk.org/groups/net/httpclient/intro.html) and [Jackson](https://github.com/FasterXML/jackson) to connect to a [Docling Serve](https://github.com/docling-project/docling-serve) endpoint.
-* [`docling-testing`](docling-testing): Utilities for testing Docling integration.
-* [`docling-testcontainers`](docling-testcontainers): A [Testcontainers module](https://testcontainers.com/) for running Docling in a Docker container.
+- [`docling-serve-client`](docling-serve/docling-serve-client): A reference implementation of the [`docling-serve-api`](docling-serve/docling-serve-api) using Java's [`HttpClient`](https://openjdk.org/groups/net/httpclient/intro.html) and [Jackson](https://github.com/FasterXML/jackson) to connect to a [Docling Serve](https://github.com/docling-project/docling-serve) endpoint.
+- [`docling-testcontainers`](docling-testcontainers): A [Testcontainers module](https://testcontainers.com/) for running Docling in a Docker container.
+- [`docling-bom`](docling-bom): A Maven BOM (`ai.docling:docling-bom`) that aligns the versions of all the artifacts above.
+
+The [`docling-testing`](docling-testing) directory holds internal, unpublished test tooling: GraalVM Native Image smoke tests and a Docling Serve version-compatibility tester.
 
 ## Getting started
 
@@ -98,6 +100,8 @@ Please feel free to connect with us using the [discussion section](https://githu
 
 Please read [Contributing to Docling Java](CONTRIBUTING.md) for details.
 
+Parts of the library are ported from Python packages that Docling Serve ships, and the build generates code and test data from them with Python at build time. You don't need Python installed, but the first build needs network access. To add such a generator, see [Build-time Python generators](buildSrc/README.md#build-time-python-generators).
+
 ## License
 
 The Docling codebase is under MIT license.
@@ -152,12 +156,8 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/Naman-Gururani"><img src="https://avatars.githubusercontent.com/u/91726734?v=4&size=100" width="100px" height="100px" alt="Naman-Gururani"/><br /><sub><b>Naman-Gururani</b></sub></a><br /><a href="#code-Naman-Gururani" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/Krambamboli"><img src="https://avatars.githubusercontent.com/u/43171471?v=4&size=100" width="100px" height="100px" alt="Olischn"/><br /><sub><b>Olischn</b></sub></a><br /><a href="#ideas-Krambamboli" title="Ideas, Planning, & Feedback">🤔</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/WMK666666"><img src="https://avatars.githubusercontent.com/u/315818601?v=4&size=100" width="100px" height="100px" alt="WMK666666"/><br /><sub><b>WMK666666</b></sub></a><br /><a href="#code-WMK666666" title="Code">💻</a> <a href="#test-WMK666666" title="Tests">⚠️</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Ashfaqbs"><img src="https://avatars.githubusercontent.com/u/105435085?v=4?s=100" width="100px;" alt="Ashfaq"/><br /><sub><b>Ashfaq</b></sub></a><br /><a href="#code-Ashfaqbs" title="Code">💻</a> <a href="#bug-Ashfaqbs" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Naman-Gururani"><img src="https://avatars.githubusercontent.com/u/91726734?v=4?s=100" width="100px;" alt="Naman-Gururani"/><br /><sub><b>Naman-Gururani</b></sub></a><br /><a href="#code-Naman-Gururani" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Krambamboli"><img src="https://avatars.githubusercontent.com/u/43171471?v=4?s=100" width="100px;" alt="Olischn"/><br /><sub><b>Olischn</b></sub></a><br /><a href="#ideas-Krambamboli" title="Ideas, Planning, & Feedback">🤔</a></td>
-    </tr>
-    <tr>
-        <td align="center" valign="top" width="14.28%"><a href="https://raphaelfakhri.com"><img src="https://avatars.githubusercontent.com/u/153192858?v=4?s=100" width="100px;" alt="Raphael Fakhri"/><br /><sub><b>Raphael Fakhri</b></sub></a><br /><a href="#bug-RaphaelFakhri" title="Bug reports">🐛</a> <a href="#code-RaphaelFakhri" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://raphaelfakhri.com"><img src="https://avatars.githubusercontent.com/u/153192858?v=4&size=100" width="100px" height="100px" alt="Raphael Fakhri"/><br /><sub><b>Raphael Fakhri</b></sub></a><br /><a href="#bug-RaphaelFakhri" title="Bug reports">🐛</a> <a href="#code-RaphaelFakhri" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/100lalitahegde-eng"><img src="https://avatars.githubusercontent.com/u/333178756?v=4&size=100" width="100px" height="100px" alt="Lalita Hegade"/><br /><sub><b>Lalita Hegade</b></sub></a><br /><a href="#code-100lalitahegde-eng" title="Code">💻</a> <a href="#test-100lalitahegde-eng" title="Tests">⚠️</a> <a href="#design-100lalitahegde-eng" title="Design">🎨</a> <a href="#doc-100lalitahegde-eng" title="Documentation">📖</a></td>
     </tr>
   </tbody>
 </table>
