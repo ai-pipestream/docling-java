@@ -5,6 +5,7 @@ graalvm-buildtools = "1.1.19"
 jackson2 = "2.23.0"
 jackson3 = "3.3.0"
 jacoco = "0.8.16"
+javaparser = "3.28.2"
 jspecify = "1.0.1"
 junit = "6.1.3"
 lombok = "1.18.48"
@@ -12,6 +13,9 @@ lombok-gradle = "9.8.3"
 module-info = "1.14.2"
 spotless = "8.12.0"
 semver4j = "6.1.0"
+tomlj = "2.2.0"
+# uv runs the build-time Python generators (buildSrc docling-python-generator plugin). Bump by hand and add its SHA-256 sums to buildSrc/src/main/resources/ai/docling/gradle/python/uv-checksums.properties.
+uv = "0.13.13"
 slf4j = "2.0.20"
 testcontainers = "2.0.5"
 quarkus = "4.0.1"
@@ -38,6 +42,9 @@ spotless-gradle = { group = "com.diffplug.spotless", name = "spotless-plugin-gra
 lombok = { group = "org.projectlombok", name = "lombok", version.ref = "lombok" }
 jacoco-agent = { group = "org.jacoco", name = "org.jacoco.agent", version.ref = "jacoco" }
 
+# JavaParser, for the custom Spotless steps in buildSrc
+javaparser-core = { group = "com.github.javaparser", name = "javaparser-core", version.ref = "javaparser" }
+
 # Jackson
 jackson-annotations = { group = "com.fasterxml.jackson.core", name = "jackson-annotations" }
 jackson-bom = { group = "tools.jackson", name = "jackson-bom", version.ref = "jackson3" }
@@ -61,6 +68,7 @@ slf4j-simple = { group = "org.slf4j", name = "slf4j-simple", version.ref = "slf4
 testcontainers-bom = { group = "org.testcontainers", name = "testcontainers-bom", version.ref = "testcontainers"}
 testcontainers-junit-jupiter = { group = "org.testcontainers", name = "testcontainers-junit-jupiter" }
 semver4j = { group = "org.semver4j", name = "semver4j", version.ref = "semver4j" }
+tomlj = { group = "org.tomlj", name = "tomlj", version.ref = "tomlj" }
 
 # Quarkus
 quarkus-bom = { group = "io.quarkus.platform", name = "quarkus-bom", version.ref = "quarkus" }

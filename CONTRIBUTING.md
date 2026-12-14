@@ -33,9 +33,26 @@ The DCO text is also included verbatim in the [dco.txt](dco.txt) file in the roo
 This project uses GitHub issues to manage the issues. Open an issue directly in GitHub.
 
 If you believe you found a bug, please indicate a way to reproduce it, what you are seeing and what you would expect to see.
-Don't forget to indicate your Java version. We use Java 17 as the baseline for this project, but we test against all the latest LTS versions (17, 21, 25). 
+Don't forget to indicate your Java version. We use Java 17 as the baseline for this project, and we test against the current LTS versions (17, 21, 25) as well as the latest Java release (27).
 
-Run Gradle with JDK 21 or later to include the `docling-version-tests` module.
+Run Gradle with JDK 21 or later to include the `docling-version-tests` module. The same JDK is needed for the tasks that refresh or verify the Docling Serve version metadata in the root `gradle.properties` (see the [module README](docling-testing/docling-version-tests/README.md#docling-serve-version-metadata)).
+
+The default image constant of `docling-testcontainers` is generated from `doclingServeTag` at build time. After a fresh clone or a clean, run `./gradlew --no-daemon :docling-testcontainers:compileJava` once so your IDE can resolve `DoclingServeImageVersion`.
+
+`docling-core` generates its Unicode width tables (`WcWidthTables`) and the `wcwidth` test corpus at build time with Python, so the first build needs network access to download a pinned `uv` and a managed CPython (about 100 MB on disk, cached in `~/.gradle/caches/docling-uv`). You don't need Python installed. After a fresh clone or a clean, run `./gradlew --no-daemon :docling-core:compileJava` once so your IDE can resolve `WcWidthTables`. Running the tests (`:docling-core:test`) also generates the Markdown/text export golden files, which downloads the docling-core source archive (about 82 MiB, cached by Gradle) and installs docling-core and its dependencies with uv (the uv cache grows to about 300 MB). Building on macOS, Windows or glibc-based Linux (x86_64 or aarch64) is supported.
+
+This also applies to anyone who rebuilds `docling-core` from source, such as a distribution that builds without network access: seed the caches first. Compiling offline needs the `uv` archive and a uv cache with the managed CPython and `wcwidth`; running the tests offline needs more: both Gradle's cached docling-core source archive and uv's cached interpreter and packages. Run `./gradlew --no-daemon :docling-core:test` once with network access and keep the Gradle user home's `caches/` directory (it holds the `uv` archive, the docling-core source archive and `caches/docling-uv`), or point `-Pdocling.python.cacheDir=<dir>` at a prepared uv cache (the source archive is still needed in Gradle's cache), then build with `--offline`, which also keeps `uv` offline. Behind a mirror, set `UV_INDEX_URL` (or `UV_DEFAULT_INDEX`) and `UV_PYTHON_INSTALL_MIRROR`; the build passes them on to `uv`.
+
+### Adding a build-time Python generator
+
+Use the wcwidth generators in `docling-core/build.gradle.kts` as the example:
+
+1. Put the script in `src/<source set>/scripts/<use case>/`. It accepts `--output <path>` and writes data only.
+2. Pin the package through `doclingServeTrackedPackages` in the root `gradle.properties`, run `./gradlew --no-daemon :docling-version-tests:refreshDoclingServeVersions` (JDK 21+), and read it with `providers.gradleProperty("<name>Version")`. Never edit the generated block by hand.
+3. Register a `RunPythonGenerator` task (`scriptName`, `packages`, `outputPath`, `outputDirectory`, and `sourceSet = "test"` for test-only output) in a module that applies `docling-python-generator`. A task that reads its result uses the generator's `outputFile`.
+4. To produce Java, render it from the JSON with a small Kotlin task in `buildSrc` that carries `@javax.annotation.processing.Generated` (fully qualified, no imports) and has unit tests, and add `requires static java.compiler;` to the module's `module-info.java`.
+
+[buildSrc/README.md](buildSrc/README.md#build-time-python-generators) is the full guide: the script contract, every task property with its meaning, renderers, an example with several pinned packages, input data and a directory of output files, and troubleshooting.
 
 ## Before you contribute
 
@@ -49,6 +66,8 @@ git config --global user.email your.email@example.com
 ```
 
 If you use different computers to contribute, please make sure the name is the same on all your computers.
+
+If you work with an AI coding agent, point it at [AGENTS.md](AGENTS.md), which describes the project layout, build commands and conventions for agents. The same rules apply to agent-written commits and pull requests.
 
 We may use this information to acknowledge your contributions in release announcements.
 
@@ -123,7 +142,13 @@ To automatically apply formatting fixes:
 ./gradlew --no-daemon spotlessApply
 ```
 
-`spotlessCheck` enforces Java formatting plus basic whitespace rules (LF line endings, no trailing whitespace, and final newline). IDE style settings are still driven by `.editorconfig`.
+`spotlessCheck` enforces Java formatting plus basic whitespace rules (LF line endings, no trailing whitespace, and final newline). Statements with a braced body (`if`, `for`, `while`, `do`, `try`, `switch`, `synchronized` and nested blocks) are separated from the statements around them by a blank line, except at the start or end of their enclosing block.
+
+Spotless wraps comparisons and `instanceof` checks used as operands of `&&` or `||`, or as ternary conditions. A ternary also wraps its whole condition when it combines predicates with `&&` or `||`, as in `((item != null) && enabled) ? item : fallback`. A simple condition stays as written, as in `enabled ? item : fallback`.
+
+Spotless preserves formatting inside Javadoc comments, including HTML list indentation, and trims trailing whitespace.
+
+IDE style settings are still driven by `.editorconfig`.
 
 ## The small print
 

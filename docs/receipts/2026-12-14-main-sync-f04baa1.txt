@@ -1,0 +1,10 @@
+docling-java fork sync receipt, 2026-12-14 (ET)
+Upstream: docling-project/docling-java main f04baa1 (includes Release 0.8.0; fork was 22 behind)
+Branch: sync/upstream-2026-12-14, merge commit e426eec, no conflicts, tree equals upstream.
+Host: krick-1, Temurin 17.0.17 (sdkman), Gradle 9.9.3
+Command: ./gradlew --no-daemon --console=plain --continue build
+Result: BUILD SUCCESSFUL, EXIT=0, 89 actionable tasks
+JUnit XML totals: 703 tests, 0 skipped, 0 failures, 0 errors
+  suites: docling-core 6, docling-serve-api 41, docling-serve-client 34,
+          docling-testcontainers 3, docling-native-tests 2 (xml files)
+Log: krick-1 ~/grok-work/sync-1214/java-build.log

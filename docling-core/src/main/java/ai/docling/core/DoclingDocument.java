@@ -63,6 +63,11 @@ public class DoclingDocument {
   @lombok.Singular
   private List<PictureItem> pictures;
 
+  @JsonProperty("tracks")
+  @JsonSetter(nulls = Nulls.AS_EMPTY)
+  @lombok.Singular
+  private List<TrackItem> tracks;
+
   @JsonProperty("tables")
   @JsonSetter(nulls = Nulls.AS_EMPTY)
   @lombok.Singular
@@ -103,8 +108,7 @@ public class DoclingDocument {
   private final String cachedText = MarkdownSerializer.toText(this);
 
   /**
-   * Exports the document to Markdown, like {@code DoclingDocument.export_to_markdown()} with its
-   * default arguments in Python docling-core 2.108.0.
+   * Exports the document to Markdown.
    * <p>
    * Only the default export is supported: all body content, pictures as {@code <!-- image -->}
    * placeholders, no page breaks and no text wrapping. Custom meta fields (for example
@@ -113,6 +117,7 @@ public class DoclingDocument {
    * The document is treated as Docling's immutable result; the export is computed on the first call
    * and cached.
    *
+   * @pythonExport Matches {@code DoclingDocument.export_to_markdown()} called with its default arguments.
    * @return the document as Markdown
    */
   public String toMarkdown() {
@@ -120,13 +125,13 @@ public class DoclingDocument {
   }
 
   /**
-   * Exports the document to plain text, like {@code DoclingDocument.export_to_text()} with its
-   * default arguments in Python docling-core 2.108.0: the Markdown export without escaping, heading
-   * markers, text formatting, hyperlinks, code fences or picture placeholders.
+   * Exports the document to plain text: the Markdown export without escaping, heading markers, text formatting,
+   * hyperlinks, code fences or picture placeholders.
    * <p>
    * The document is treated as Docling's immutable result; the export is computed on the first call
    * and cached.
    *
+   * @pythonExport Matches {@code DoclingDocument.export_to_text()} called with its default arguments.
    * @return the document as plain text
    */
   public String toText() {
@@ -198,12 +203,22 @@ public class DoclingDocument {
     PICTURE_AREA
   }
 
+  /**
+   * A group of nodes, like {@code GroupItem} in Python docling-core. Groups labeled {@code list}
+   * and {@code inline} are read as {@link ListGroup} and {@link InlineGroup}, respectively.
+   * A missing label or any other recognized {@link GroupLabel} yields a plain {@code GroupItem}.
+   */
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.EXISTING_PROPERTY, property = "label", visible = true, defaultImpl = GroupItem.class)
+  @JsonSubTypes({
+      @Type(value = ListGroup.class, name = "list"),
+      @Type(value = InlineGroup.class, name = "inline")
+  })
   @lombok.extern.jackson.Jacksonized
-  @lombok.Builder(toBuilder = true)
+  @lombok.experimental.SuperBuilder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static class GroupItem {
+  public static sealed class GroupItem implements NodeItem permits ListGroup, InlineGroup {
     @JsonProperty("self_ref")
     private String selfRef;
 
@@ -229,8 +244,169 @@ public class DoclingDocument {
 
     @JsonProperty("label")
     private GroupLabel label;
+  }
 
-    public static class Builder {
+  /**
+   * A list of items, like {@code ListGroup} in Python docling-core. The label is always
+   * {@link GroupLabel#LIST}: the builder starts with it and rejects any other label. A plain
+   * {@link GroupItem} can have any label.
+   */
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  @lombok.extern.jackson.Jacksonized
+  @lombok.experimental.SuperBuilder(toBuilder = true)
+  @lombok.ToString(callSuper = true)
+  public static final class ListGroup extends GroupItem {
+    /**
+     * Builder for {@link ListGroup}.
+     *
+     * <p>The {@code selfRef}, {@code parent}, {@code child}, {@code children}, {@code clearChildren}, {@code contentLayer}, {@code meta}, {@code name} and {@code label} mutators
+     * are redeclared here (delegating to the base builder) so that they
+     * are members of this concrete builder type rather than being inherited only from {@link GroupItem.Builder}. This
+     * keeps fluent calls such as {@code ListGroup.builder().selfRef(...)} resolvable under GraalVM
+     * native image {@code --link-at-build-time}, where a virtual call whose declared owner is this
+     * subtype must be found on the subtype itself.
+     */
+    public abstract static class Builder<C extends ListGroup, B extends Builder<C, B>> extends GroupItem.Builder<C, B> {
+      protected Builder() {
+        label(GroupLabel.LIST);
+      }
+
+      @Override
+      public B selfRef(final String selfRef) {
+        return super.selfRef(selfRef);
+      }
+
+      @Override
+      public B parent(@Nullable final RefItem parent) {
+        return super.parent(parent);
+      }
+
+      @Override
+      public B child(final RefItem child) {
+        return super.child(child);
+      }
+
+      @Override
+      public B children(final java.util.Collection<? extends RefItem> children) {
+        return super.children(children);
+      }
+
+      @Override
+      public B clearChildren() {
+        return super.clearChildren();
+      }
+
+      @Override
+      public B contentLayer(final ContentLayer contentLayer) {
+        return super.contentLayer(contentLayer);
+      }
+
+      @Override
+      public B meta(@Nullable final BaseMeta meta) {
+        return super.meta(meta);
+      }
+
+      @Override
+      public B name(@Nullable final String name) {
+        return super.name(name);
+      }
+
+      /**
+       * Sets the label, which can only be {@link GroupLabel#LIST}, like the {@code Literal} label of
+       * the Python class.
+       *
+       * @throws IllegalArgumentException if the label is not {@link GroupLabel#LIST}
+       */
+      @Override
+      public B label(final GroupLabel label) {
+        if (label != GroupLabel.LIST) {
+          throw new IllegalArgumentException("The label of a ListGroup must be LIST, not " + label);
+        }
+
+        return super.label(label);
+      }
+    }
+  }
+
+  /**
+   * A group of items that are rendered inline, like {@code InlineGroup} in Python docling-core. The
+   * label is always {@link GroupLabel#INLINE}: the builder starts with it and rejects any other
+   * label. A plain {@link GroupItem} can have any label.
+   */
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  @lombok.extern.jackson.Jacksonized
+  @lombok.experimental.SuperBuilder(toBuilder = true)
+  @lombok.ToString(callSuper = true)
+  public static final class InlineGroup extends GroupItem {
+    /**
+     * Builder for {@link InlineGroup}.
+     *
+     * <p>The {@code selfRef}, {@code parent}, {@code child}, {@code children}, {@code clearChildren}, {@code contentLayer}, {@code meta}, {@code name} and {@code label} mutators
+     * are redeclared here (delegating to the base builder) so that they
+     * are members of this concrete builder type rather than being inherited only from {@link GroupItem.Builder}. This
+     * keeps fluent calls such as {@code InlineGroup.builder().selfRef(...)} resolvable under GraalVM
+     * native image {@code --link-at-build-time}, where a virtual call whose declared owner is this
+     * subtype must be found on the subtype itself.
+     */
+    public abstract static class Builder<C extends InlineGroup, B extends Builder<C, B>> extends GroupItem.Builder<C, B> {
+      protected Builder() {
+        label(GroupLabel.INLINE);
+      }
+
+      @Override
+      public B selfRef(final String selfRef) {
+        return super.selfRef(selfRef);
+      }
+
+      @Override
+      public B parent(@Nullable final RefItem parent) {
+        return super.parent(parent);
+      }
+
+      @Override
+      public B child(final RefItem child) {
+        return super.child(child);
+      }
+
+      @Override
+      public B children(final java.util.Collection<? extends RefItem> children) {
+        return super.children(children);
+      }
+
+      @Override
+      public B clearChildren() {
+        return super.clearChildren();
+      }
+
+      @Override
+      public B contentLayer(final ContentLayer contentLayer) {
+        return super.contentLayer(contentLayer);
+      }
+
+      @Override
+      public B meta(@Nullable final BaseMeta meta) {
+        return super.meta(meta);
+      }
+
+      @Override
+      public B name(@Nullable final String name) {
+        return super.name(name);
+      }
+
+      /**
+       * Sets the label, which can only be {@link GroupLabel#INLINE}, like the {@code Literal} label of
+       * the Python class.
+       *
+       * @throws IllegalArgumentException if the label is not {@link GroupLabel#INLINE}
+       */
+      @Override
+      public B label(final GroupLabel label) {
+        if (label != GroupLabel.INLINE) {
+          throw new IllegalArgumentException("The label of an InlineGroup must be INLINE, not " + label);
+        }
+
+        return super.label(label);
+      }
     }
   }
 
@@ -310,9 +486,10 @@ public class DoclingDocument {
        */
       @JsonProperty("kind")
       public Builder kind(String kind) {
-        if (kind != null && !"track".equals(kind)) {
+        if ((kind != null) && !"track".equals(kind)) {
           throw new IllegalArgumentException("TrackSource.kind must be \"track\" but was: " + kind);
         }
+
         return this;
       }
     }
@@ -423,7 +600,7 @@ public class DoclingDocument {
      * invariant as the Python {@code UniqueList} source model.
      */
     public List<String> getValues() {
-      return values == null ? List.of() : List.copyOf(new java.util.LinkedHashSet<>(values));
+      return (values == null) ? List.of() : List.copyOf(new java.util.LinkedHashSet<>(values));
     }
 
     public static class Builder {
@@ -450,7 +627,7 @@ public class DoclingDocument {
      * invariant as the Python {@code UniqueList} source model.
      */
     public List<String> getValues() {
-      return values == null ? List.of() : List.copyOf(new java.util.LinkedHashSet<>(values));
+      return (values == null) ? List.of() : List.copyOf(new java.util.LinkedHashSet<>(values));
     }
 
     public static class Builder {
@@ -459,7 +636,7 @@ public class DoclingDocument {
 
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
   @lombok.extern.jackson.Jacksonized
-  @lombok.Builder(toBuilder = true)
+  @lombok.experimental.SuperBuilder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
   public static class BaseMeta {
@@ -482,9 +659,6 @@ public class DoclingDocument {
     @JsonProperty("topics")
     @Nullable
     private TopicsMetaField topics;
-
-    public static class Builder {
-    }
   }
 
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
@@ -576,7 +750,9 @@ public class DoclingDocument {
     @JsonProperty("field_hint")
     FIELD_HINT,
     @JsonProperty("marker")
-    MARKER
+    MARKER,
+    @JsonProperty("track")
+    TRACK
   }
 
   public enum Orientation {
@@ -588,6 +764,80 @@ public class DoclingDocument {
     ROT_180,
     @JsonProperty("rot_270")
     ROT_270
+  }
+
+  /**
+   * A node of the document tree, like {@code NodeItem} in Python docling-core: the fields that
+   * groups and all document items share. The interfaces are sealed, so that code walking the tree
+   * handles a known set of node types.
+   */
+  public sealed interface NodeItem permits GroupItem, DocItem {
+
+    /** {@code self_ref}: the JSON pointer of this node, for example {@code #/texts/3}. */
+    String getSelfRef();
+
+    /** {@code parent}: the reference to the parent node, or {@code null} for a root. */
+    @Nullable
+    RefItem getParent();
+
+    /** {@code children}: the references to the child nodes, in document order. */
+    List<RefItem> getChildren();
+
+    /** {@code content_layer}: the content layer of this node. */
+    ContentLayer getContentLayer();
+
+    /** {@code meta}: the meta fields of this node, if any. */
+    @Nullable
+    BaseMeta getMeta();
+  }
+
+  /**
+   * A node that carries content, like {@code DocItem} in Python docling-core.
+   * <p>
+   * Like in Python, every document item has a label of type {@link DocItemLabel}.
+   */
+  public sealed interface DocItem extends NodeItem permits BaseTextItem, FloatingItem, FieldRegionItem, FieldItem {
+
+    /** {@code prov}: where the item appears on the pages of the source document. */
+    List<ProvenanceItem> getProv();
+
+    /** {@code source}: the sources of the item, for example the tracks of a video. */
+    List<SourceType> getSource();
+
+    /** {@code comments}: the references to the comments on this item. */
+    List<FineRef> getComments();
+
+    /**
+     * {@code label}: the label of the item. It is never {@code null}: an item built without a label
+     * has the default label of its type, and so has an item read from JSON without a label, except
+     * for a text item, whose label is its type id and has to be in the JSON.
+     */
+    DocItemLabel getLabel();
+  }
+
+  /**
+   * A document item that can have captions, references and footnotes, like {@code FloatingItem} in
+   * Python docling-core.
+   */
+  public sealed interface FloatingItem extends DocItem permits PictureItem, TrackItem, TableItem, KeyValueItem, FormItem, CodeItem {
+
+    /** {@code captions}: the references to the captions of the item. */
+    List<RefItem> getCaptions();
+
+    /** {@code references}: the references to the items that refer to this one. */
+    List<RefItem> getReferences();
+
+    /** {@code footnotes}: the references to the footnotes of the item. */
+    List<RefItem> getFootnotes();
+
+    /** {@code image}: the image of the item, if any. */
+    @Nullable
+    ImageRef getImage();
+
+    /** {@code meta}: the meta fields of the item, if any. */
+    @Override
+    @Nullable
+    FloatingMeta getMeta();
   }
 
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
@@ -615,35 +865,22 @@ public class DoclingDocument {
       @Type(value = TextItem.class, name = "marker"),
       @Type(value = TextItem.class, name = "handwritten_text")
   })
-  public sealed interface BaseTextItem
+  public sealed interface BaseTextItem extends DocItem
       permits TitleItem, SectionHeaderItem, FieldHeadingItem, FieldValueItem, ListItem, CodeItem, FormulaItem, TextItem {
 
-    String getSelfRef();
-
-    @Nullable
-    RefItem getParent();
-
-    List<RefItem> getChildren();
-
-    ContentLayer getContentLayer();
-
-    DocItemLabel getLabel();
-
-    List<ProvenanceItem> getProv();
-
+    /** {@code orig}: the original text, as in the source document. */
     String getOrig();
 
+    /** {@code text}: the text, after normalization. */
     String getText();
 
+    /** {@code formatting}: the text formatting, if any. */
     @Nullable
     Formatting getFormatting();
 
+    /** {@code hyperlink}: the hyperlink the text points to, if any. */
     @Nullable
     String getHyperlink();
-
-    List<SourceType> getSource();
-
-    List<FineRef> getComments();
   }
 
   public enum Script {
@@ -706,7 +943,9 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.TITLE;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -769,7 +1008,9 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.SECTION_HEADER;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -835,7 +1076,9 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.FIELD_HEADING;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -901,7 +1144,9 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.LIST_ITEM;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -950,7 +1195,7 @@ public class DoclingDocument {
   @lombok.Builder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static final class CodeItem implements BaseTextItem {
+  public static final class CodeItem implements BaseTextItem, FloatingItem {
     @JsonProperty("self_ref")
     private String selfRef;
 
@@ -971,7 +1216,9 @@ public class DoclingDocument {
     private FloatingMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.CODE;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -1057,7 +1304,9 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.FORMULA;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -1120,7 +1369,9 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.TEXT;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -1183,7 +1434,9 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.FIELD_VALUE;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -1229,12 +1482,12 @@ public class DoclingDocument {
   @lombok.Builder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static class PictureItem {
+  public static final class PictureItem implements FloatingItem {
     @JsonProperty("self_ref")
-    @Nullable
     private String selfRef;
 
     @JsonProperty("parent")
+    @Nullable
     private RefItem parent;
 
     @JsonProperty("children")
@@ -1250,7 +1503,10 @@ public class DoclingDocument {
     private PictureMeta meta;
 
     @JsonProperty("label")
-    private String label;
+    @JsonSetter(nulls = Nulls.SKIP)
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.PICTURE;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -1295,36 +1551,109 @@ public class DoclingDocument {
     }
   }
 
+  /** A time-aligned media transcript whose children are its cues. */
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
   @lombok.extern.jackson.Jacksonized
   @lombok.Builder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static class PictureMeta {
-    @JsonProperty("summary")
-    @Nullable
-    private SummaryMetaField summary;
+  public static final class TrackItem implements FloatingItem {
+    @JsonProperty("self_ref")
+    private String selfRef;
 
-    @JsonProperty("language")
+    @JsonProperty("parent")
     @Nullable
-    private LanguageMetaField language;
+    private RefItem parent;
 
-    @JsonProperty("entities")
+    @JsonProperty("children")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @lombok.Singular("child")
+    private List<RefItem> children;
+
+    @JsonProperty("content_layer")
+    private ContentLayer contentLayer;
+
+    @JsonProperty("meta")
     @Nullable
-    private EntitiesMetaField entities;
+    private FloatingMeta meta;
 
-    @JsonProperty("keywords")
+    @JsonProperty("label")
+    @JsonSetter(nulls = Nulls.SKIP)
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.TRACK;
+
+    @JsonProperty("prov")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @lombok.Singular("prov")
+    private List<ProvenanceItem> prov;
+
+    @JsonProperty("captions")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @lombok.Singular
+    private List<RefItem> captions;
+
+    @JsonProperty("references")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @lombok.Singular
+    private List<RefItem> references;
+
+    @JsonProperty("footnotes")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @lombok.Singular
+    private List<RefItem> footnotes;
+
+    @JsonProperty("image")
     @Nullable
-    private KeywordsMetaField keywords;
+    private ImageRef image;
 
-    @JsonProperty("topics")
+    @JsonProperty("source")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @lombok.Singular("source")
+    private List<SourceType> source;
+
+    @JsonProperty("comments")
+    @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @lombok.Singular
+    private List<FineRef> comments;
+
+    @JsonProperty("audio")
     @Nullable
-    private TopicsMetaField topics;
+    private MediaRef audio;
 
-    @JsonProperty("description")
+    @JsonProperty("video")
     @Nullable
-    private DescriptionMetaField description;
+    private MediaRef video;
 
+    /** Builds a track. */
+    public static class Builder {
+    }
+  }
+
+  /** A reference to an audio or video recording. */
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  @lombok.extern.jackson.Jacksonized
+  @lombok.Builder(toBuilder = true)
+  @lombok.Getter
+  @lombok.ToString
+  public static final class MediaRef {
+    @JsonProperty("mimetype")
+    private String mimetype;
+
+    @JsonProperty("uri")
+    private String uri;
+
+    /** Builds a media reference. */
+    public static class Builder {
+    }
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
+  @lombok.extern.jackson.Jacksonized
+  @lombok.experimental.SuperBuilder(toBuilder = true)
+  @lombok.Getter
+  @lombok.ToString(callSuper = true)
+  public static class PictureMeta extends FloatingMeta {
     @JsonProperty("classification")
     @Nullable
     private PictureClassificationMetaField classification;
@@ -1341,7 +1670,46 @@ public class DoclingDocument {
     @Nullable
     private CodeMetaField code;
 
-    public static class Builder {
+    /**
+     * Builder for {@link PictureMeta}.
+     *
+     * <p>The {@code summary}, {@code language}, {@code entities}, {@code keywords}, {@code topics} and {@code description} mutators are redeclared here (delegating to the base
+     * builder) so that they
+     * are members of this concrete builder type rather than being inherited only from {@link FloatingMeta.Builder}. This
+     * keeps fluent calls such as {@code PictureMeta.builder().summary(...)} resolvable under GraalVM
+     * native image {@code --link-at-build-time}, where a virtual call whose declared owner is this
+     * subtype must be found on the subtype itself.
+     */
+    public abstract static class Builder<C extends PictureMeta, B extends Builder<C, B>> extends FloatingMeta.Builder<C, B> {
+      @Override
+      public B summary(@Nullable final SummaryMetaField summary) {
+        return super.summary(summary);
+      }
+
+      @Override
+      public B language(@Nullable final LanguageMetaField language) {
+        return super.language(language);
+      }
+
+      @Override
+      public B entities(@Nullable final EntitiesMetaField entities) {
+        return super.entities(entities);
+      }
+
+      @Override
+      public B keywords(@Nullable final KeywordsMetaField keywords) {
+        return super.keywords(keywords);
+      }
+
+      @Override
+      public B topics(@Nullable final TopicsMetaField topics) {
+        return super.topics(topics);
+      }
+
+      @Override
+      public B description(@Nullable final DescriptionMetaField description) {
+        return super.description(description);
+      }
     }
   }
 
@@ -1570,7 +1938,7 @@ public class DoclingDocument {
   @lombok.Builder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static class TableItem {
+  public static final class TableItem implements FloatingItem {
     @JsonProperty("self_ref")
     private String selfRef;
 
@@ -1591,7 +1959,10 @@ public class DoclingDocument {
     private FloatingMeta meta;
 
     @JsonProperty("label")
-    private String label;
+    @JsonSetter(nulls = Nulls.SKIP)
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.TABLE;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -1641,35 +2012,48 @@ public class DoclingDocument {
 
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
   @lombok.extern.jackson.Jacksonized
-  @lombok.Builder(toBuilder = true)
+  @lombok.experimental.SuperBuilder(toBuilder = true)
   @lombok.Getter
-  @lombok.ToString
-  public static class FloatingMeta {
-    @JsonProperty("summary")
-    @Nullable
-    private SummaryMetaField summary;
-
-    @JsonProperty("language")
-    @Nullable
-    private LanguageMetaField language;
-
-    @JsonProperty("entities")
-    @Nullable
-    private EntitiesMetaField entities;
-
-    @JsonProperty("keywords")
-    @Nullable
-    private KeywordsMetaField keywords;
-
-    @JsonProperty("topics")
-    @Nullable
-    private TopicsMetaField topics;
-
+  @lombok.ToString(callSuper = true)
+  public static class FloatingMeta extends BaseMeta {
     @JsonProperty("description")
     @Nullable
     private DescriptionMetaField description;
 
-    public static class Builder {
+    /**
+     * Builder for {@link FloatingMeta}.
+     *
+     * <p>The {@code summary}, {@code language}, {@code entities}, {@code keywords} and {@code topics} mutators are redeclared here (delegating to the base builder) so that they
+     * are members of this concrete builder type rather than being inherited only from {@link BaseMeta.Builder}. This
+     * keeps fluent calls such as {@code FloatingMeta.builder().summary(...)} resolvable under GraalVM
+     * native image {@code --link-at-build-time}, where a virtual call whose declared owner is this
+     * subtype must be found on the subtype itself.
+     */
+    public abstract static class Builder<C extends FloatingMeta, B extends Builder<C, B>> extends BaseMeta.Builder<C, B> {
+      @Override
+      public B summary(@Nullable final SummaryMetaField summary) {
+        return super.summary(summary);
+      }
+
+      @Override
+      public B language(@Nullable final LanguageMetaField language) {
+        return super.language(language);
+      }
+
+      @Override
+      public B entities(@Nullable final EntitiesMetaField entities) {
+        return super.entities(entities);
+      }
+
+      @Override
+      public B keywords(@Nullable final KeywordsMetaField keywords) {
+        return super.keywords(keywords);
+      }
+
+      @Override
+      public B topics(@Nullable final TopicsMetaField topics) {
+        return super.topics(topics);
+      }
     }
   }
 
@@ -1759,7 +2143,7 @@ public class DoclingDocument {
   @lombok.Builder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static class KeyValueItem {
+  public static final class KeyValueItem implements FloatingItem {
     @JsonProperty("self_ref")
     private String selfRef;
 
@@ -1780,7 +2164,10 @@ public class DoclingDocument {
     private FloatingMeta meta;
 
     @JsonProperty("label")
-    private String label;
+    @JsonSetter(nulls = Nulls.SKIP)
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.KEY_VALUE_REGION;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -1923,7 +2310,7 @@ public class DoclingDocument {
   @lombok.Builder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static class FormItem {
+  public static final class FormItem implements FloatingItem {
     @JsonProperty("self_ref")
     private String selfRef;
 
@@ -1944,7 +2331,10 @@ public class DoclingDocument {
     private FloatingMeta meta;
 
     @JsonProperty("label")
-    private String label;
+    @JsonSetter(nulls = Nulls.SKIP)
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.FORM;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -1996,7 +2386,7 @@ public class DoclingDocument {
   @lombok.Builder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static class FieldRegionItem {
+  public static final class FieldRegionItem implements DocItem {
     @JsonProperty("self_ref")
     private String selfRef;
 
@@ -2017,7 +2407,10 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @JsonSetter(nulls = Nulls.SKIP)
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.FIELD_REGION;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -2048,7 +2441,7 @@ public class DoclingDocument {
   @lombok.Builder(toBuilder = true)
   @lombok.Getter
   @lombok.ToString
-  public static class FieldItem {
+  public static final class FieldItem implements DocItem {
     @JsonProperty("self_ref")
     private String selfRef;
 
@@ -2069,7 +2462,10 @@ public class DoclingDocument {
     private BaseMeta meta;
 
     @JsonProperty("label")
-    private DocItemLabel label;
+    @JsonSetter(nulls = Nulls.SKIP)
+    @lombok.NonNull
+    @lombok.Builder.Default
+    private DocItemLabel label = DocItemLabel.FIELD_ITEM;
 
     @JsonProperty("prov")
     @JsonSetter(nulls = Nulls.AS_EMPTY)
@@ -2112,5 +2508,4 @@ public class DoclingDocument {
 
   public static class Builder {
   }
-
 }
