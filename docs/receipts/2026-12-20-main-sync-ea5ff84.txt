@@ -1,0 +1,13 @@
+docling-java fork sync receipt, 2026-12-20 (ET)
+Upstream: docling-project/docling-java main ea5ff84d7e5f76ae9570941c4334cf35d66a6eb9 (v0.8.2 + #909)
+Fork main before: 0386e8eedfb8c4bed30f4b7877562c7ca7f68e2c
+Branch: sync/upstream-2026-12-20, merge commit f78ecc27fd2d7d38e8a7f49601e6f4ff0ee39c5a, no conflicts, code tree equals upstream.
+Host: krick, Temurin 17.0.17 / 21.0.9 / 25.0.5.1+2 (sdkman), Gradle 9.9.3, uv + seeded Python venv for :docs:build.
+Commands:
+  ./gradlew --no-daemon --console=plain build
+  JAVA_HOME=25.0.5.1+2-tem ./gradlew --no-daemon --console=plain -Pjava.version=25 -PdoclingModelParity.metadataOutput=<tmp> :docling-version-tests:modelParitySmokeTest
+Results:
+  build: BUILD SUCCESSFUL, EXIT=0 (109 actionable tasks, including :docs:build and spotless checks)
+  modelParitySmokeTest (Java 25): BUILD SUCCESSFUL, EXIT=0 (45 actionable tasks; drift-count=18, note-count=31)
+JUnit XML totals: 126 xml files, 1066 tests, 0 skipped, 0 failures, 0 errors
+  modules: docling-core (6 xml), docling-serve (75 xml: api + client), docling-testcontainers (3 xml), docling-testing (42 xml: version-tests + native-tests)
