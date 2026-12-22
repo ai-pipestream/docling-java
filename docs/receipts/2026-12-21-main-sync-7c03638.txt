@@ -1,0 +1,13 @@
+docling-java fork sync receipt, 2026-12-21 (UTC)
+Upstream: docling-project/docling-java main 7c03638e3545f9d84bfcb0029b06d0b15f23c68f (docs: Update docling-serve compatibility table, Version tests run # 82, PR #914)
+Fork main before: add7bb42c5851bdf4b545cf0946791e5922953a3
+Branch: ai-pipestream/sync-upstream-7c03638-e8c7, merge commit 087101cc2798ad3c29245d93526d88f4c5fc49d8, no conflicts, code tree equals upstream except fork receipts.
+Host: Cursor Cloud VM, OpenJDK 21.0.13 (Gradle JVM), toolchain OpenJDK 17.0.21, smoke test OpenJDK 25.0.5, Gradle 9.9.3, Docker 29.1.3 with ghcr.io/docling-project/docling-serve:v1.42.0.
+Commands:
+  TESTCONTAINERS_PULL_TIMEOUT=600 ./gradlew --no-daemon --console=plain build
+  JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 ./gradlew --no-daemon --console=plain -Pjava.version=25 -PdoclingModelParity.metadataOutput=<tmp> :docling-version-tests:modelParitySmokeTest
+Results:
+  build: BUILD SUCCESSFUL, EXIT=0 (109 actionable tasks, including :docs:build and spotless checks)
+  modelParitySmokeTest (Java 25): BUILD SUCCESSFUL, EXIT=0 (45 actionable tasks; drift-count=18, note-count=31)
+JUnit XML totals: 125 xml files, 1065 tests, 0 skipped, 0 failures, 0 errors
+  modules: docling-core (6 xml, 132 tests), docling-serve-api (41 xml, 264 tests), docling-serve-client (34 xml, 298 tests), docling-testcontainers (3 xml, 13 tests), docling-native-tests (2 xml, 2 tests), docling-version-tests (39 xml, 356 tests)
